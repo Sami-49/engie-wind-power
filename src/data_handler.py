@@ -57,6 +57,18 @@ def validate_turbine_codes(df: pd.DataFrame, turbine_col: str = "MAC_CODE") -> N
     else:
         logger.info(f"✓ All turbine codes valid: {sorted(unique_turbines)}")
 
+def filter_by_turbine(df, target_turbine):
+    """
+    Filter dataframe by turbine (MAC_CODE).
+    If target_turbine == 'ALL', return full dataframe.
+    """
+    if target_turbine == "ALL":
+        return df
+
+    if "MAC_CODE" not in df.columns:
+        raise ValueError("Column 'MAC_CODE' not found in dataframe")
+
+    return df[df["MAC_CODE"] == target_turbine].copy()
 
 def parse_datetime_column(df: pd.DataFrame, dt_col: str = "Date_time") -> pd.DataFrame:
     
@@ -129,15 +141,48 @@ def clean_data(df: pd.DataFrame) -> Tuple[pd.DataFrame, dict]:
 def load_and_merge_data(
     x_filepath: str = X_CSV_FILE,
     y_filepath: str = Y_CSV_FILE,
+    turbine: Optional[str] = None,
+    chunksize: int = 100000,
 ) -> Tuple[pd.DataFrame, dict]:
-    
-    df_x = load_x_data(x_filepath)
-    df_y = load_y_data(y_filepath)
-   
-    validate_y_data(df_y)
-    
-    df_merged = merge_x_y(df_x, df_y, on="ID")
-    
+
+    if turbine is None or turbine == "ALL":
+        df_x = load_x_data(x_filepath)
+        df_y = load_y_data(y_filepath)
+        validate_y_data(df_y)
+        df_merged = merge_x_y(df_x, df_y, on="ID")
+        df_clean, metadata = clean_data(df_merged)
+        return df_clean, metadata
+
+    logger.info(f"Streaming X to keep only turbine '{turbine}' (chunksize={chunksize})")
+    kept_x_parts = []
+    kept_ids = set()
+    for chunk in pd.read_csv(x_filepath, sep=CSV_SEPARATOR, chunksize=chunksize):
+        if "MAC_CODE" not in chunk.columns:
+            raise ValueError("X data must contain 'MAC_CODE' column for turbine filtering")
+        sel = chunk[chunk["MAC_CODE"] == turbine]
+        if not sel.empty:
+            kept_x_parts.append(sel)
+            kept_ids.update(sel["ID"].astype(str).tolist())
+
+    if not kept_x_parts:
+        raise ValueError(f"No rows found for turbine '{turbine}' in X data")
+
+    df_x_filtered = pd.concat(kept_x_parts, ignore_index=True)
+    logger.info(f"Kept X rows for {turbine}: {len(df_x_filtered)}")
+
+    logger.info("Streaming Y to keep only rows matching filtered IDs")
+    kept_y_parts = []
+    for chunk in pd.read_csv(y_filepath, sep=CSV_SEPARATOR, chunksize=chunksize):
+        chunk_ids = chunk[chunk["ID"].astype(str).isin(kept_ids)]
+        if not chunk_ids.empty:
+            kept_y_parts.append(chunk_ids)
+
+    if not kept_y_parts:
+        raise ValueError(f"No matching Y rows found for turbine '{turbine}' after filtering X")
+
+    df_y_filtered = pd.concat(kept_y_parts, ignore_index=True)
+    validate_y_data(df_y_filtered)
+
+    df_merged = merge_x_y(df_x_filtered, df_y_filtered, on="ID")
     df_clean, metadata = clean_data(df_merged)
-    
     return df_clean, metadata

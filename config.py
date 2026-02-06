@@ -12,6 +12,7 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA_RAW_PATH = os.path.join(PROJECT_ROOT, "data", "raw")
 DATA_PROCESSED_PATH = os.path.join(PROJECT_ROOT, "data", "processed")
 RESULTS_PATH = os.path.join(PROJECT_ROOT, "results")
+MODELS_PATH = os.path.join(PROJECT_ROOT, "models")
 
 # Input files
 X_CSV_FILE = os.path.join(DATA_RAW_PATH, "engie_X.csv")
@@ -20,7 +21,33 @@ Y_CSV_FILE = os.path.join(DATA_RAW_PATH, "engie_Y.csv")
 # Data Configuration
 CSV_SEPARATOR = ";"
 TURBINES = ["WT1", "WT2", "WT3", "WT4"]
-TARGET_TURBINE = "ALL"  # Set to "WT1", "WT2", "WT3", "WT4" or "ALL"
+TARGET_TURBINE = "WT1"  # Set to "WT1", "WT2", "WT3", "WT4" or "ALL"
+# ================= RUN MODE =================
+
+# Which turbine to run
+# "WT1", "WT2", "WT3", "WT4", or "ALL"
+TURBINE = TARGET_TURBINE  
+
+# ================= EXECUTION MODE =================
+
+# Quick test mode (recommended for first run)
+TEST_MODE = True
+
+QUICK_RUN = True
+QUICK_RUN_MAX_TRAIN = 80000
+QUICK_RUN_MAX_TEST = 20000
+
+# ================= FEATURE TOGGLES =================
+
+ADD_LAGS = False
+ADD_ROLLING = False
+
+# ================= MODEL TOGGLES ===================
+
+USE_TABULAR_DNN = True
+USE_GRU = False
+USE_QUANTILE_MODEL = False
+USE_AUTOENCODER = False
 
 # Keywords to identify and drop wind speed columns 
 FORBIDDEN_KEYWORDS = ["wind_speed", "windspeed", "wind speed", "ws"]
@@ -109,6 +136,16 @@ AUTOENCODER_CONFIG = {
     "early_stopping_patience": 5,
     "batch_size": 32,
 }
+# ================= ADAPT PARAMETERS FOR TEST MODE =================
+
+if TEST_MODE:
+    TABULAR_DNN_CONFIG["epochs"] = 3
+    GRU_CONFIG["epochs"] = 3
+    QUANTILE_DNN_CONFIG["epochs"] = 3
+    AUTOENCODER_CONFIG["epochs"] = 3
+    BATCH_SIZE = 256
+else:
+    BATCH_SIZE = 32
 
 # Backtesting Configuration
 N_BACKTESTING_FOLDS = 3  
@@ -142,11 +179,14 @@ def get_turbine_results_dir(turbine: str) -> str:
 
 
 def get_model_path(turbine: str, model_name: str) -> str:
-    """Get the path to save a model."""
-    turbine_dir = get_turbine_results_dir(turbine)
-    os.makedirs(turbine_dir, exist_ok=True)
+    """Get the path to save a model.
+
+    Models are saved under `models/<turbine>/` to separate them from `results/`.
+    """
+    turbine_models_dir = os.path.join(MODELS_PATH, turbine)
+    os.makedirs(turbine_models_dir, exist_ok=True)
     ext = ".keras" if "gru" in model_name or "dnn" in model_name or "quantile" in model_name or "autoencoder" in model_name else ".pkl"
-    return os.path.join(turbine_dir, f"{model_name}{ext}")
+    return os.path.join(turbine_models_dir, f"{model_name}{ext}")
 
 
 def get_metrics_path(turbine: str, model_name: str) -> str:

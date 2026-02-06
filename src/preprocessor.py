@@ -7,6 +7,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler, MinMaxScaler
 
 from . import utils
+import config
 from config import IMPUTATION_METHOD, SCALING_METHOD
 
 logger = logging.getLogger(__name__)
@@ -134,31 +135,49 @@ def create_preprocessor_and_split_data(
     val_ratio: float = 0.2,
     imputation_method: str = IMPUTATION_METHOD,
     scaling_method: str = SCALING_METHOD,
+    quick_run: bool = False,
 ) -> dict:
-    
+
     logger.info("Starting preprocessing pipeline...")
-    
+
     train_df, val_df, test_df = split_train_val_test(
         df, time_col, train_ratio, val_ratio
     )
-    
+
     utils.check_data_leakage_time_based_split(
         train_df[time_col], val_df[time_col], test_df[time_col]
     )
-    
+
+    if quick_run and config.QUICK_RUN:
+        train_val_df = pd.concat([train_df, val_df], ignore_index=True)
+        max_train = config.QUICK_RUN_MAX_TRAIN
+        if len(train_val_df) > max_train:
+            train_val_df = train_val_df.sample(n=max_train, random_state=config.RANDOM_SEED)
+        train_df, val_df, _ = utils.chronological_split(train_val_df, time_col, train_ratio, val_ratio)
+        max_test = config.QUICK_RUN_MAX_TEST
+        if len(test_df) > max_test:
+            test_df = test_df.sample(n=max_test, random_state=config.RANDOM_SEED)
+
     train_X, train_y, feature_cols = prepare_features_and_target(train_df, target_col)
     val_X, val_y, _ = prepare_features_and_target(val_df, target_col)
     test_X, test_y, _ = prepare_features_and_target(test_df, target_col)
-    
+
+    train_X = train_X.astype('float32')
+    val_X = val_X.astype('float32')
+    test_X = test_X.astype('float32')
+    train_y = train_y.astype('float32')
+    val_y = val_y.astype('float32')
+    test_y = test_y.astype('float32')
+
     preprocessor = Preprocessor(imputation_method, scaling_method)
     preprocessor.fit(train_X, feature_cols)
-    
-    train_X_processed = preprocessor.transform(train_X)
-    val_X_processed = preprocessor.transform(val_X)
-    test_X_processed = preprocessor.transform(test_X)
-    
+
+    train_X_processed = preprocessor.transform(train_X).astype('float32')
+    val_X_processed = preprocessor.transform(val_X).astype('float32')
+    test_X_processed = preprocessor.transform(test_X).astype('float32')
+
     logger.info("✓ Preprocessing pipeline complete")
-    
+
     return {
         "train_X": train_X_processed,
         "train_y": train_y,
